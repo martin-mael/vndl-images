@@ -6,6 +6,8 @@ export type HalftoneParams = {
 	gamma: number;
 	rotation: number;
 	mode: HalftoneMode;
+	/** Tinted mode only: how much the gaps of the screen darken the image (0–1). */
+	pattern?: number;
 };
 
 export type ImageSlot = {
