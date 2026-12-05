@@ -38,10 +38,7 @@ function idbSet(key: string, data: Uint8ClampedArray): void {
 		.then(
 			(db) =>
 				new Promise<void>((resolve, reject) => {
-					const req = db
-						.transaction(STORE, "readwrite")
-						.objectStore(STORE)
-						.put(data, key);
+					const req = db.transaction(STORE, "readwrite").objectStore(STORE).put(data, key);
 					req.onsuccess = () => resolve();
 					req.onerror = () => reject(req.error);
 				}),
@@ -52,6 +49,8 @@ function idbSet(key: string, data: Uint8ClampedArray): void {
 // ─── In-memory L1 cache (session-scoped) ────────────────────────────────────
 
 const memCache = new Map<string, Uint8ClampedArray>();
+
+const CACHE_VERSION = 14;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -86,17 +85,52 @@ function cacheKey(
 	cellH: number,
 	gamma: number,
 	rotation: number,
+	mode: HalftoneMode,
+	mid: string,
+	overlay: string,
 ): string {
-	return `${src}|${w}x${h}|${dark}|${light}|${cellW}|${cellH}|${gamma}|${rotation}`;
+	// Bump CACHE_VERSION whenever the worker output changes for the same inputs.
+	return `${CACHE_VERSION}|${src}|${w}x${h}|${dark}|${light}|${cellW}|${cellH}|${gamma}|${rotation}|${mode}|${mid}|${overlay}`;
+}
+
+function loadImage(url: string, crossOrigin?: "anonymous" | "use-credentials") {
+	return new Promise<HTMLImageElement>((resolve, reject) => {
+		const img = new Image();
+		if (crossOrigin) img.crossOrigin = crossOrigin;
+		img.onload = () => resolve(img);
+		img.onerror = reject;
+		img.src = url;
+	});
+}
+
+/** Draws an image covering a w × h canvas (like object-fit: cover). */
+function drawCover(
+	ctx: OffscreenCanvasRenderingContext2D,
+	img: HTMLImageElement,
+	w: number,
+	h: number,
+) {
+	const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+	const dw = img.naturalWidth * scale;
+	const dh = img.naturalHeight * scale;
+	ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
+
+/**
+ * "halftone": two-color halftone (each pixel is dark or light).
+ * "tinted": the photo with a screen pattern in "lighter color" blend
+ * (tile of cellW × cellH px), mapped onto the dark→light gradient.
+ */
+export type HalftoneMode = "halftone" | "tinted";
 
 export interface HalftoneImageProps {
 	src: string;
 	darkColor?: string;
 	lightColor?: string;
 	className?: string;
+	style?: React.CSSProperties;
 	crossOrigin?: "anonymous" | "use-credentials";
 	cellW?: number;
 	cellH?: number;
@@ -104,8 +138,25 @@ export interface HalftoneImageProps {
 	onReady?: () => void;
 	/** Fix the render width in px, overriding the viewport-based calculation. */
 	outputWidth?: number;
+	/**
+	 * Render height in px the image must cover (with outputWidth, like
+	 * object-fit: cover), so it is not upscaled once displayed.
+	 */
+	outputHeight?: number;
 	/** Rotation of the halftone grid in degrees. Default 45. */
 	rotation?: number;
+	/** Rendering mode. Default "halftone". */
+	mode?: HalftoneMode;
+	/** Tinted mode: mid color of the gradient. Derived from lightColor when omitted. */
+	midColor?: string | null;
+	/**
+	 * Optional second image laid over `src` (cover-fitted on it) before the
+	 * effect: luminances are mixed, `overlayOpacity` of the overlay with its own
+	 * `overlayGamma`.
+	 */
+	overlaySrc?: string | null;
+	overlayOpacity?: number;
+	overlayGamma?: number;
 }
 
 export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
@@ -115,13 +166,20 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 			darkColor = "#082463",
 			lightColor = "#39a2ff",
 			className,
+			style,
 			crossOrigin,
 			cellW = 16,
 			cellH = 8,
 			gamma = 0.8,
 			onReady,
 			outputWidth,
+			outputHeight,
 			rotation = 45,
+			mode = "halftone",
+			midColor,
+			overlaySrc,
+			overlayOpacity = 0.4,
+			overlayGamma = 1,
 		},
 		forwardedRef,
 	) {
@@ -156,13 +214,13 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 			let worker: Worker | null = null;
 			let aborted = false;
 
-			function paint(w: number, h: number, data: Uint8ClampedArray) {
+			const paint = (w: number, h: number, data: Uint8ClampedArray) => {
 				if (aborted) return;
-				canvas!.width = w;
-				canvas!.height = h;
-				ctx!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
+				canvas.width = w;
+				canvas.height = h;
+				ctx.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
 				onReadyRef.current?.();
-			}
+			};
 
 			const img = new Image();
 			if (crossOrigin) img.crossOrigin = crossOrigin;
@@ -171,9 +229,11 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 				if (aborted) return;
 
 				const dpr = window.devicePixelRatio ?? 1;
-				const renderW =
-					outputWidth ?? (canvas.clientWidth > 0 ? canvas.clientWidth * dpr : 1920);
-				const scale = Math.min(1, renderW / img.naturalWidth);
+				const renderW = outputWidth ?? (canvas.clientWidth > 0 ? canvas.clientWidth * dpr : 1920);
+				const scale = Math.min(
+					1,
+					Math.max(renderW / img.naturalWidth, (outputHeight ?? 0) / img.naturalHeight),
+				);
 				const w = Math.max(1, Math.round(img.naturalWidth * scale));
 				const h = Math.max(1, Math.round(img.naturalHeight * scale));
 
@@ -182,7 +242,20 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 				ctx.fillStyle = `rgb(${dr} ${dg} ${db})`;
 				ctx.fillRect(0, 0, w, h);
 
-				const key = cacheKey(src, w, h, resolvedDark, resolvedLight, cellW, cellH, gamma, rotation);
+				const key = cacheKey(
+					src,
+					w,
+					h,
+					resolvedDark,
+					resolvedLight,
+					cellW,
+					cellH,
+					gamma,
+					rotation,
+					mode,
+					midColor ?? "",
+					overlaySrc ? `${overlaySrc}@${overlayOpacity}^${overlayGamma}` : "",
+				);
 
 				const mem = memCache.get(key);
 				if (mem) {
@@ -204,6 +277,20 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 				offCtx.drawImage(img, 0, 0, w, h);
 				const pixels = offCtx.getImageData(0, 0, w, h).data;
 
+				let overlayPixels: Uint8ClampedArray | null = null;
+				if (overlaySrc) {
+					const overlay = await loadImage(overlaySrc, crossOrigin).catch(() => null);
+					if (aborted) return;
+					if (overlay) {
+						const ov = new OffscreenCanvas(w, h);
+						const ovCtx = ov.getContext("2d");
+						if (ovCtx) {
+							drawCover(ovCtx, overlay, w, h);
+							overlayPixels = ovCtx.getImageData(0, 0, w, h).data;
+						}
+					}
+				}
+
 				worker = new HalftoneWorker();
 
 				worker.onmessage = ({ data: out }: MessageEvent<Uint8ClampedArray>) => {
@@ -215,8 +302,27 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 				};
 
 				worker.postMessage(
-					{ pixels, w, h, dr, dg, db, lr, lg, lb, cellW, cellH, gamma, rotation },
-					[pixels.buffer],
+					{
+						pixels,
+						w,
+						h,
+						dr,
+						dg,
+						db,
+						lr,
+						lg,
+						lb,
+						cellW,
+						cellH,
+						gamma,
+						rotation,
+						mode,
+						mid: midColor ? hexToRgb(resolveColor(midColor)) : null,
+						overlay: overlayPixels,
+						overlayOpacity,
+						overlayGamma,
+					},
+					overlayPixels ? [pixels.buffer, overlayPixels.buffer] : [pixels.buffer],
 				);
 			};
 
@@ -226,8 +332,24 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 				aborted = true;
 				worker?.terminate();
 			};
-		}, [src, darkColor, lightColor, crossOrigin, cellW, cellH, gamma, outputWidth, rotation]);
+		}, [
+			src,
+			darkColor,
+			lightColor,
+			crossOrigin,
+			cellW,
+			cellH,
+			gamma,
+			outputWidth,
+			outputHeight,
+			rotation,
+			mode,
+			midColor,
+			overlaySrc,
+			overlayOpacity,
+			overlayGamma,
+		]);
 
-		return <canvas ref={setRef} className={className} />;
+		return <canvas ref={setRef} className={className} style={style} />;
 	},
 );

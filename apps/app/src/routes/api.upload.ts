@@ -1,11 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { auth } from "@/server/auth";
-import {
-	delByUrl,
-	inferImageExt,
-	isAllowedImageType,
-	putPublic,
-} from "@/server/blob";
+import { delByUrl, inferImageExt, isAllowedImageType, putPublic } from "@/server/blob";
+import { getDevSession, isDevAuthBypass } from "@/server/devSession";
+import { createFileRoute } from "@tanstack/react-router";
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -13,7 +9,9 @@ export const Route = createFileRoute("/api/upload")({
 	server: {
 		handlers: {
 			POST: async ({ request }) => {
-				const session = await auth.api.getSession({ headers: request.headers });
+				const session = isDevAuthBypass()
+					? await getDevSession()
+					: await auth.api.getSession({ headers: request.headers });
 				if (!session) {
 					return new Response("Unauthorized", { status: 401 });
 				}
