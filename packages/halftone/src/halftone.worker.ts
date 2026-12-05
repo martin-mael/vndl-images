@@ -21,6 +21,8 @@ interface Input {
 	overlay: Uint8ClampedArray | null;
 	overlayOpacity: number;
 	overlayGamma: number;
+	/** Tinted mode: how much the screen gaps darken the image (0–1). */
+	patternStrength: number;
 }
 
 /** Opacity of the screen pattern in tinted mode. */
@@ -91,6 +93,7 @@ self.onmessage = ({ data }: MessageEvent<Input>) => {
 		overlay,
 		overlayOpacity,
 		overlayGamma,
+		patternStrength,
 	} = data;
 	/** Luminance after gamma, mixed with the overlay's when there is one. */
 	const mixOverlay = (g: number, i: number) => {
@@ -120,17 +123,19 @@ self.onmessage = ({ data }: MessageEvent<Input>) => {
 				// shrink away in the light ones. Then mapped onto the color gradient.
 				// Photoshop pattern angles turn counterclockwise, hence -sin.
 				const p = screen(x, y, cosA, -sinA, cellW, cellH);
-				const bars = Math.min(1, p * SCREEN_GAIN);
-				const lit = g + SCREEN_OPACITY * Math.max(0, bars - g);
+				// Pattern strength k: brighter, more opaque bars (k) and darker gaps (k/3),
+				// for screens laid in hard light. k = 0 keeps the original look.
+				const k = patternStrength;
+				const bars = Math.min(1, p * SCREEN_GAIN * (1 + k));
+				const lit = g + (SCREEN_OPACITY + k * (1 - SCREEN_OPACITY)) * Math.max(0, bars - g);
 				// Gaps (no bar) darken the dark areas a little so the mesh shows like in
 				// the PSD; the bars keep a slight glint on light areas.
 				const gap = 1 - Math.min(1, bars * 3);
 				// Only the brightest bar (top half of the middle one) glints.
 				const glint = Math.min(1, Math.max(0, (p - 0.3) / 0.2));
-				const t0 = Math.min(
-					1,
-					lit * (1 - SCREEN_GAP_DARKEN * gap * (1 - g)) + SCREEN_GLINT * glint,
-				);
+				const t0 =
+					Math.min(1, lit * (1 - SCREEN_GAP_DARKEN * gap * (1 - g)) + SCREEN_GLINT * glint) *
+					(1 - (k / 3) * (1 - Math.min(1, p * 2)));
 				if (t0 < TINT_MID) {
 					const t = t0 / TINT_MID;
 					out[i] = dr + (mr - dr) * t;

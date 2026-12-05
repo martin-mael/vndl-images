@@ -573,6 +573,17 @@ function ImageSection({
 						format={(v) => `${v}°`}
 						onChange={(v) => onParam("rotation", v)}
 					/>
+					{slot.params.mode === "tinted" ? (
+						<Slider
+							label="Pattern"
+							value={slot.params.pattern ?? 0}
+							min={0}
+							max={1}
+							step={0.05}
+							format={(v) => v.toFixed(2)}
+							onChange={(v) => onParam("pattern", v)}
+						/>
+					) : null}
 				</div>
 			</details>
 			<details className="text-xs">
@@ -799,6 +810,7 @@ export function Poster({
 				gamma={slot.params.gamma}
 				rotation={slot.params.rotation}
 				mode={slot.params.mode}
+				patternStrength={slot.params.pattern ?? 0}
 				outputWidth={width}
 				outputHeight={height}
 				onReady={() => {

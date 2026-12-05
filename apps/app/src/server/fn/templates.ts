@@ -11,6 +11,7 @@ const halftoneParamsSchema = z.object({
 	gamma: z.number(),
 	rotation: z.number(),
 	mode: z.enum(["halftone", "tinted"]).default("halftone"),
+	pattern: z.number().min(0).max(1).default(0),
 });
 
 const imageSlotSchema = z.object({

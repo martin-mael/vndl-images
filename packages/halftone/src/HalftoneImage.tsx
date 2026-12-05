@@ -88,9 +88,10 @@ function cacheKey(
 	mode: HalftoneMode,
 	mid: string,
 	overlay: string,
+	pattern: number,
 ): string {
 	// Bump CACHE_VERSION whenever the worker output changes for the same inputs.
-	return `${CACHE_VERSION}|${src}|${w}x${h}|${dark}|${light}|${cellW}|${cellH}|${gamma}|${rotation}|${mode}|${mid}|${overlay}`;
+	return `${CACHE_VERSION}|${src}|${w}x${h}|${dark}|${light}|${cellW}|${cellH}|${gamma}|${rotation}|${mode}|${mid}|${overlay}|${pattern}`;
 }
 
 function loadImage(url: string, crossOrigin?: "anonymous" | "use-credentials") {
@@ -157,6 +158,12 @@ export interface HalftoneImageProps {
 	overlaySrc?: string | null;
 	overlayOpacity?: number;
 	overlayGamma?: number;
+	/**
+	 * Tinted mode: how much the black gaps of the screen pattern darken the
+	 * image, like a pattern overlay in hard light (0 = light touch, 1 = gaps go
+	 * to black). Default 0.
+	 */
+	patternStrength?: number;
 }
 
 export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
@@ -180,6 +187,7 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 			overlaySrc,
 			overlayOpacity = 0.4,
 			overlayGamma = 1,
+			patternStrength = 0,
 		},
 		forwardedRef,
 	) {
@@ -255,6 +263,7 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 					mode,
 					midColor ?? "",
 					overlaySrc ? `${overlaySrc}@${overlayOpacity}^${overlayGamma}` : "",
+					patternStrength,
 				);
 
 				const mem = memCache.get(key);
@@ -321,6 +330,7 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 						overlay: overlayPixels,
 						overlayOpacity,
 						overlayGamma,
+						patternStrength,
 					},
 					overlayPixels ? [pixels.buffer, overlayPixels.buffer] : [pixels.buffer],
 				);
@@ -348,6 +358,7 @@ export const HalftoneImage = forwardRef<HTMLCanvasElement, HalftoneImageProps>(
 			overlaySrc,
 			overlayOpacity,
 			overlayGamma,
+			patternStrength,
 		]);
 
 		return <canvas ref={setRef} className={className} style={style} />;
