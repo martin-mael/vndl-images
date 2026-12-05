@@ -6,7 +6,7 @@ import { db, schema } from "../db/client";
 import { requireSession } from "./_session";
 
 export const listExports = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ projectId: z.string().optional() }).optional())
+	.validator(z.object({ projectId: z.string().optional() }).optional())
 	.handler(async ({ data }) => {
 		await requireSession();
 		const query = db
@@ -33,7 +33,7 @@ export const listExports = createServerFn({ method: "GET" })
 	});
 
 export const createExport = createServerFn({ method: "POST" })
-	.inputValidator(
+	.validator(
 		z.object({
 			projectId: z.string(),
 			templateId: z.string().nullable(),
@@ -57,7 +57,7 @@ export const createExport = createServerFn({ method: "POST" })
 	});
 
 export const deleteExport = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		const row = await db

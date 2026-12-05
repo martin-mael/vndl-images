@@ -1,10 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { auth } from "../auth";
 import { delByUrl } from "../blob";
 import { db, schema } from "../db/client";
+import { requireSession } from "./_session";
 
 export const simpleStateSchema = z.object({
 	imageUrl: z.string().nullable(),
@@ -28,14 +27,6 @@ export const defaultSimpleState: SimpleState = {
 	rotation: 45,
 };
 
-async function requireSession() {
-	const request = getRequest();
-	if (!request) throw new Error("No request context");
-	const session = await auth.api.getSession({ headers: request.headers });
-	if (!session) throw new Error("Unauthorized");
-	return session;
-}
-
 export const loadSimpleState = createServerFn({ method: "GET" }).handler(
 	async (): Promise<SimpleState> => {
 		const session = await requireSession();
@@ -51,7 +42,7 @@ export const loadSimpleState = createServerFn({ method: "GET" }).handler(
 );
 
 export const saveSimpleState = createServerFn({ method: "POST" })
-	.inputValidator(simpleStateSchema)
+	.validator(simpleStateSchema)
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		const existing = await db

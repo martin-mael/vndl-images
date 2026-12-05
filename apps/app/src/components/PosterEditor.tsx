@@ -1,4 +1,6 @@
-import { HalftoneImage } from "@vandale/halftone";
+import logoUrl from "@/assets/logo_vndl.svg?url";
+import { uploadImage } from "@/lib/upload";
+import { HalftoneImage, deriveMidColor } from "@vandale/halftone";
 import { Download, Loader2 } from "lucide-react";
 import {
 	type ReactNode,
@@ -9,29 +11,27 @@ import {
 	useRef,
 	useState,
 } from "react";
-import logoUrl from "@/assets/logo_vndl.svg?url";
-import { uploadImage } from "@/lib/upload";
-import { VndlLogo } from "./VndlLogo";
 import { ZoomableView } from "./ZoomableView";
-import { ColorPicker } from "./ui/ColorPicker";
-import { Slider } from "./ui/Slider";
-import { ImageDrop } from "./ui/ImageDrop";
-import { renderPosterToBlob, triggerDownload } from "./poster/exportPoster";
+import { renderPoster, renderPosterToBlob, triggerDownload } from "./poster/exportPoster";
 import { LAYOUT, POSTER_H, POSTER_W } from "./poster/layout";
 import {
 	type HalftoneParams,
+	type ImageOverlay,
 	type ImageSlot,
 	type PosterColors,
 	defaultHalftone,
+	defaultOverlay,
 } from "./poster/types";
-
-const FONT_FAMILY = '"Rubik", sans-serif';
+import { ColorPicker } from "./ui/ColorPicker";
+import { ImageDrop } from "./ui/ImageDrop";
+import { Slider } from "./ui/Slider";
 
 export type PosterState = {
 	background: ImageSlot;
 	frameImg: ImageSlot;
 	textBlockImg: ImageSlot;
 	title: string;
+	badge: string;
 	issue: string;
 	day: string;
 	timeStart: string;
@@ -51,6 +51,7 @@ export function defaultPosterState(): PosterState {
 		frameImg: makeSlot("#0a1f2e", "#8be3c3"),
 		textBlockImg: makeSlot("#0a1e1a", "#0a1e1a"),
 		title: "AQUAPLANING",
+		badge: "",
 		issue: "N°14",
 		day: "LUNDI",
 		timeStart: "20:00",
@@ -61,6 +62,7 @@ export function defaultPosterState(): PosterState {
 			textColor: "#8be3c3",
 			arrowColor: "#8be3c3",
 			logoColor: "#000000",
+			badgeColor: "#bd66ba",
 		},
 	};
 }
@@ -84,6 +86,7 @@ export function PosterEditor({
 	const [frameImg, setFrameImg] = useState<ImageSlot>(initial.frameImg);
 	const [textBlockImg, setTextBlockImg] = useState<ImageSlot>(initial.textBlockImg);
 	const [title, setTitle] = useState(initial.title);
+	const [badge, setBadge] = useState(initial.badge ?? "");
 	const [issue, setIssue] = useState(initial.issue);
 	const [day, setDay] = useState(initial.day);
 	const [timeStart, setTimeStart] = useState(initial.timeStart);
@@ -128,6 +131,7 @@ export function PosterEditor({
 			frameImg,
 			textBlockImg,
 			title,
+			badge,
 			issue,
 			day,
 			timeStart,
@@ -141,6 +145,7 @@ export function PosterEditor({
 		frameImg,
 		textBlockImg,
 		title,
+		badge,
 		issue,
 		day,
 		timeStart,
@@ -158,16 +163,21 @@ export function PosterEditor({
 			readySetter: (v: boolean) => void,
 			file: File,
 			prevUrl: string | null,
+			field: "src" | "overlay" = "src",
 		) => {
-			setUploading((m) => ({ ...m, [slotKey]: true }));
+			setUploading((m) => ({ ...m, [`${slotKey}:${field}`]: true }));
 			readySetter(false);
 			try {
 				const url = await uploadImage(file, prevUrl);
-				setter((s) => ({ ...s, src: url }));
+				setter((s) =>
+					field === "src"
+						? { ...s, src: url }
+						: { ...s, overlay: { ...(s.overlay ?? defaultOverlay), src: url } },
+				);
 			} catch (e) {
 				console.error(e);
 			} finally {
-				setUploading((m) => ({ ...m, [slotKey]: false }));
+				setUploading((m) => ({ ...m, [`${slotKey}:${field}`]: false }));
 			}
 		},
 		[],
@@ -180,9 +190,19 @@ export function PosterEditor({
 			readySetter(false);
 		};
 
+	const makeOverlayUpdater =
+		(setter: React.Dispatch<React.SetStateAction<ImageSlot>>, readySetter: (v: boolean) => void) =>
+		(patch: Partial<ImageOverlay> | null) => {
+			setter((p) => ({
+				...p,
+				overlay: patch ? { ...(p.overlay ?? defaultOverlay), ...patch } : null,
+			}));
+			readySetter(false);
+		};
+
 	const makeColorUpdater =
 		(setter: React.Dispatch<React.SetStateAction<ImageSlot>>, readySetter: (v: boolean) => void) =>
-		(key: "dark" | "light", v: string) => {
+		(key: "dark" | "light" | "mid", v: string | null) => {
 			setter((p) => ({ ...p, [key]: v }));
 			readySetter(false);
 		};
@@ -220,6 +240,7 @@ export function PosterEditor({
 				textBlockFill: textBlockImg.dark,
 				logoUrl,
 				title,
+				badge,
 				issue,
 				day,
 				timeStart,
@@ -254,42 +275,79 @@ export function PosterEditor({
 			<aside className="order-last md:order-first flex flex-1 md:flex-none md:w-80 md:shrink-0 flex-col gap-5 border-t border-ink-700 md:border-t-0 md:border-r p-4 md:p-5 overflow-y-auto overflow-x-hidden">
 				{headerSlot ?? (
 					<header>
-						<span className="text-xs text-ink-300 tracking-widest uppercase">
-							Story Composer
-						</span>
+						<span className="text-xs text-ink-300 tracking-widest uppercase">Story Composer</span>
 					</header>
 				)}
 
 				<ImageSection
 					label="Background"
 					slot={background}
-					uploading={!!uploading.bg}
+					uploading={!!uploading["bg:src"]}
+					uploadingOverlay={!!uploading["bg:overlay"]}
 					onFile={(file) => uploadForSlot("bg", setBackground, setBgReady, file, background.src)}
 					onParam={makeParamUpdater(setBackground, setBgReady)}
 					onColor={makeColorUpdater(setBackground, setBgReady)}
+					onOverlayFile={(file) =>
+						uploadForSlot(
+							"bg",
+							setBackground,
+							setBgReady,
+							file,
+							background.overlay?.src ?? null,
+							"overlay",
+						)
+					}
+					onOverlay={makeOverlayUpdater(setBackground, setBgReady)}
 				/>
 				<ImageSection
 					label="Frame"
 					slot={frameImg}
-					uploading={!!uploading.frame}
+					uploading={!!uploading["frame:src"]}
+					uploadingOverlay={!!uploading["frame:overlay"]}
 					onFile={(file) => uploadForSlot("frame", setFrameImg, setFrameReady, file, frameImg.src)}
 					onParam={makeParamUpdater(setFrameImg, setFrameReady)}
 					onColor={makeColorUpdater(setFrameImg, setFrameReady)}
+					onOverlayFile={(file) =>
+						uploadForSlot(
+							"frame",
+							setFrameImg,
+							setFrameReady,
+							file,
+							frameImg.overlay?.src ?? null,
+							"overlay",
+						)
+					}
+					onOverlay={makeOverlayUpdater(setFrameImg, setFrameReady)}
 				/>
 				<ImageSection
 					label="Text block"
 					slot={textBlockImg}
-					uploading={!!uploading.text}
+					uploading={!!uploading["text:src"]}
+					uploadingOverlay={!!uploading["text:overlay"]}
 					onFile={(file) =>
 						uploadForSlot("text", setTextBlockImg, setTextReady, file, textBlockImg.src)
 					}
 					onParam={makeParamUpdater(setTextBlockImg, setTextReady)}
 					onColor={makeColorUpdater(setTextBlockImg, setTextReady)}
+					onOverlayFile={(file) =>
+						uploadForSlot(
+							"text",
+							setTextBlockImg,
+							setTextReady,
+							file,
+							textBlockImg.overlay?.src ?? null,
+							"overlay",
+						)
+					}
+					onOverlay={makeOverlayUpdater(setTextBlockImg, setTextReady)}
 				/>
 
 				<section className="flex flex-col gap-3">
 					<span className="text-xs text-ink-300 uppercase tracking-widest">Header</span>
-					<TextField label="Title" value={title} onChange={setTitle} />
+					<div className="flex gap-2">
+						<TextField label="Title" value={title} onChange={setTitle} />
+						<TextField label="Badge" value={badge} onChange={setBadge} />
+					</div>
 					<TextField label="Issue" value={issue} onChange={setIssue} />
 				</section>
 
@@ -325,6 +383,11 @@ export function PosterEditor({
 							label="Logo"
 							value={colors.logoColor}
 							onChange={(v) => setColors((c) => ({ ...c, logoColor: v }))}
+						/>
+						<ColorPicker
+							label="Badge"
+							value={colors.badgeColor}
+							onChange={(v) => setColors((c) => ({ ...c, badgeColor: v }))}
 						/>
 					</div>
 				</section>
@@ -377,6 +440,7 @@ export function PosterEditor({
 							frameImg={frameImg}
 							textBlockImg={textBlockImg}
 							title={title}
+							badge={badge}
 							issue={issue}
 							day={day}
 							timeStart={timeStart}
@@ -405,13 +469,19 @@ function ImageSection({
 	onFile,
 	onParam,
 	onColor,
+	uploadingOverlay,
+	onOverlayFile,
+	onOverlay,
 }: {
 	label: string;
 	slot: ImageSlot;
 	uploading: boolean;
 	onFile: (file: File) => void;
 	onParam: <K extends keyof HalftoneParams>(k: K, v: HalftoneParams[K]) => void;
-	onColor: (key: "dark" | "light", v: string) => void;
+	onColor: (key: "dark" | "light" | "mid", v: string | null) => void;
+	uploadingOverlay: boolean;
+	onOverlayFile: (file: File) => void;
+	onOverlay: (patch: Partial<ImageOverlay> | null) => void;
 }) {
 	return (
 		<section className="flex flex-col gap-3">
@@ -424,12 +494,49 @@ function ImageSection({
 			<div className="flex gap-3">
 				<ColorPicker label="Dark" value={slot.dark} onChange={(v) => onColor("dark", v)} />
 				<ColorPicker label="Light" value={slot.light} onChange={(v) => onColor("light", v)} />
+				{slot.params.mode === "tinted" ? (
+					<ColorPicker
+						label={slot.mid ? "Mid" : "Mid (auto)"}
+						value={slot.mid ?? deriveMidColor(slot.light)}
+						onChange={(v) => onColor("mid", v)}
+					/>
+				) : null}
 			</div>
+			{slot.params.mode === "tinted" && slot.mid ? (
+				<button
+					type="button"
+					onClick={() => onColor("mid", null)}
+					className="self-start text-[10px] uppercase tracking-widest text-ink-400 hover:text-ink-200"
+				>
+					Mid auto
+				</button>
+			) : null}
 			<details className="text-xs">
 				<summary className="cursor-pointer text-ink-300 uppercase tracking-widest">
 					Halftone
 				</summary>
 				<div className="mt-2 flex flex-col gap-3">
+					<fieldset className="m-0 flex gap-1 border-0 p-0" aria-label="Mode">
+						{(
+							[
+								["halftone", "Halftone"],
+								["tinted", "Photo + trame"],
+							] as const
+						).map(([value, text]) => (
+							<button
+								key={value}
+								type="button"
+								onClick={() => onParam("mode", value)}
+								className={`flex-1 rounded border px-2 py-1 text-[10px] uppercase tracking-widest ${
+									slot.params.mode === value
+										? "border-accent text-accent"
+										: "border-ink-600 text-ink-300 hover:border-ink-400"
+								}`}
+							>
+								{text}
+							</button>
+						))}
+					</fieldset>
 					<Slider
 						label="Cell W"
 						value={slot.params.cellW}
@@ -466,6 +573,51 @@ function ImageSection({
 						format={(v) => `${v}°`}
 						onChange={(v) => onParam("rotation", v)}
 					/>
+				</div>
+			</details>
+			<details className="text-xs">
+				<summary className="cursor-pointer text-ink-300 uppercase tracking-widest">Overlay</summary>
+				<div className="mt-2 flex flex-col gap-3">
+					<ImageDrop
+						label="Overlay image"
+						hasImage={!!slot.overlay?.src}
+						onFile={onOverlayFile}
+						compact
+					/>
+					{uploadingOverlay ? (
+						<div className="flex items-center gap-2 text-xs text-ink-300">
+							<Loader2 size={12} className="animate-spin" /> Uploading…
+						</div>
+					) : null}
+					{slot.overlay?.src ? (
+						<>
+							<Slider
+								label="Opacity"
+								value={slot.overlay.opacity}
+								min={0}
+								max={1}
+								step={0.01}
+								format={(v) => `${Math.round(v * 100)}%`}
+								onChange={(v) => onOverlay({ opacity: v })}
+							/>
+							<Slider
+								label="Gamma"
+								value={slot.overlay.gamma}
+								min={0.1}
+								max={3}
+								step={0.05}
+								format={(v) => v.toFixed(2)}
+								onChange={(v) => onOverlay({ gamma: v })}
+							/>
+							<button
+								type="button"
+								onClick={() => onOverlay(null)}
+								className="self-start text-[10px] uppercase tracking-widest text-ink-400 hover:text-ink-200"
+							>
+								Remove overlay
+							</button>
+						</>
+					) : null}
 				</div>
 			</details>
 		</section>
@@ -516,11 +668,17 @@ function TextArea({
 	);
 }
 
-function Poster({
+/**
+ * Poster preview. The halftone images are computed in hidden canvases, and the
+ * visible canvas is painted by `renderPoster`, the same function as the PNG
+ * export, so the preview and the download always match.
+ */
+export function Poster({
 	background,
 	frameImg,
 	textBlockImg,
 	title,
+	badge,
 	issue,
 	day,
 	timeStart,
@@ -539,6 +697,7 @@ function Poster({
 	frameImg: ImageSlot;
 	textBlockImg: ImageSlot;
 	title: string;
+	badge: string;
 	issue: string;
 	day: string;
 	timeStart: string;
@@ -546,233 +705,125 @@ function Poster({
 	topText: string;
 	bottomText: string;
 	colors: PosterColors;
-	bgCanvasRef: React.RefObject<HTMLCanvasElement | null>;
-	frameCanvasRef: React.RefObject<HTMLCanvasElement | null>;
-	textCanvasRef: React.RefObject<HTMLCanvasElement | null>;
-	onBgReady: () => void;
-	onFrameReady: () => void;
-	onTextReady: () => void;
+	bgCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
+	frameCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
+	textCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
+	onBgReady?: () => void;
+	onFrameReady?: () => void;
+	onTextReady?: () => void;
 }) {
+	const localBg = useRef<HTMLCanvasElement>(null);
+	const localFrame = useRef<HTMLCanvasElement>(null);
+	const localText = useRef<HTMLCanvasElement>(null);
+	const bgRef = bgCanvasRef ?? localBg;
+	const frRef = frameCanvasRef ?? localFrame;
+	const txRef = textCanvasRef ?? localText;
+	const outRef = useRef<HTMLCanvasElement>(null);
+	// Bumped when a halftone canvas repaints, so the preview repaints too.
+	const [imagesVersion, setImagesVersion] = useState(0);
+	const bump = useCallback(() => setImagesVersion((v) => v + 1), []);
 	const box = LAYOUT.textBlock;
-	const tc = LAYOUT.timeCol;
-	const fr = LAYOUT.frame;
-	const centerX = tc.left + tc.width / 2;
 
-	const arrowTop = tc.yTop + tc.labelSize + tc.valueSize + 40;
-	const arrowBottom = tc.yBottom - tc.valueSize - 20;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: imagesVersion signals a canvas repaint
+	useEffect(() => {
+		const canvas = outRef.current;
+		if (!canvas) return;
+		let cancelled = false;
+		const frameId = requestAnimationFrame(() => {
+			const offscreen = document.createElement("canvas");
+			renderPoster(offscreen, {
+				backgroundCanvas: background.src ? bgRef.current : null,
+				frameCanvas: frameImg.src ? frRef.current : null,
+				textBlockCanvas: textBlockImg.src ? txRef.current : null,
+				backgroundFill: background.dark,
+				textBlockFill: textBlockImg.dark,
+				logoUrl,
+				title,
+				badge,
+				issue,
+				day,
+				timeStart,
+				timeEnd,
+				topText,
+				bottomText,
+				colors,
+			}).then(() => {
+				if (cancelled) return;
+				canvas.width = POSTER_W;
+				canvas.height = POSTER_H;
+				canvas.getContext("2d")?.drawImage(offscreen, 0, 0);
+			});
+		});
+		return () => {
+			cancelled = true;
+			cancelAnimationFrame(frameId);
+		};
+	}, [
+		background.src,
+		background.dark,
+		frameImg.src,
+		textBlockImg.src,
+		textBlockImg.dark,
+		title,
+		badge,
+		issue,
+		day,
+		timeStart,
+		timeEnd,
+		topText,
+		bottomText,
+		colors,
+		imagesVersion,
+	]);
+
+	const halftone = (
+		slot: ImageSlot,
+		ref: React.RefObject<HTMLCanvasElement | null>,
+		width: number,
+		height: number,
+		onReady?: () => void,
+	) =>
+		slot.src ? (
+			<HalftoneImage
+				ref={ref}
+				src={slot.src}
+				crossOrigin="anonymous"
+				darkColor={slot.dark}
+				lightColor={slot.light}
+				midColor={slot.mid}
+				overlaySrc={slot.overlay?.src ?? null}
+				overlayOpacity={slot.overlay?.opacity}
+				overlayGamma={slot.overlay?.gamma}
+				cellW={slot.params.cellW}
+				cellH={slot.params.cellH}
+				gamma={slot.params.gamma}
+				rotation={slot.params.rotation}
+				mode={slot.params.mode}
+				outputWidth={width}
+				outputHeight={height}
+				onReady={() => {
+					onReady?.();
+					bump();
+				}}
+			/>
+		) : null;
 
 	return (
-		<div
-			style={{
-				position: "relative",
-				width: POSTER_W,
-				height: POSTER_H,
-				backgroundColor: background.dark,
-				fontFamily: FONT_FAMILY,
-				fontWeight: 900,
-				fontStyle: "italic",
-				overflow: "hidden",
-				color: colors.textColor,
-			}}
-		>
-			{background.src ? (
-				<div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-					<HalftoneImage
-						ref={bgCanvasRef}
-						src={background.src}
-						crossOrigin="anonymous"
-						darkColor={background.dark}
-						lightColor={background.light}
-						cellW={background.params.cellW}
-						cellH={background.params.cellH}
-						gamma={background.params.gamma}
-						rotation={background.params.rotation}
-						outputWidth={POSTER_W}
-						onReady={onBgReady}
-						className="block h-full w-full object-cover"
-					/>
-				</div>
-			) : null}
-
-			<div
-				style={{
-					position: "absolute",
-					left: LAYOUT.title.x,
-					top: LAYOUT.title.y - LAYOUT.title.size,
-					fontSize: LAYOUT.title.size,
-					lineHeight: 1,
-					letterSpacing: "-0.02em",
-				}}
-			>
-				{title.toUpperCase()}
+		<div style={{ position: "relative", width: POSTER_W, height: POSTER_H }}>
+			<div style={{ display: "none" }}>
+				{halftone(background, bgRef, POSTER_W, POSTER_H, onBgReady)}
+				{halftone(frameImg, frRef, POSTER_W, POSTER_H, onFrameReady)}
+				{halftone(textBlockImg, txRef, box.w, box.h, onTextReady)}
 			</div>
-			<div
+			<canvas
+				ref={outRef}
+				width={POSTER_W}
+				height={POSTER_H}
 				style={{
-					position: "absolute",
-					right: POSTER_W - LAYOUT.issue.xRight,
-					top: LAYOUT.issue.y - LAYOUT.issue.size,
-					fontSize: LAYOUT.issue.size,
-					lineHeight: 1,
-					letterSpacing: "-0.02em",
-				}}
-			>
-				{issue.toUpperCase()}
-			</div>
-
-			<div
-				style={{
-					position: "absolute",
-					left: fr.x,
-					top: fr.y,
-					width: fr.w,
-					height: fr.h,
-					overflow: "hidden",
-					borderBottomLeftRadius: fr.radiusBottom,
-					borderBottomRightRadius: fr.radiusBottom,
-				}}
-			>
-				{frameImg.src ? (
-					<HalftoneImage
-						ref={frameCanvasRef}
-						src={frameImg.src}
-						crossOrigin="anonymous"
-						darkColor={frameImg.dark}
-						lightColor={frameImg.light}
-						cellW={frameImg.params.cellW}
-						cellH={frameImg.params.cellH}
-						gamma={frameImg.params.gamma}
-						rotation={frameImg.params.rotation}
-						outputWidth={fr.w}
-						onReady={onFrameReady}
-						className="block h-full w-full object-cover"
-					/>
-				) : null}
-			</div>
-
-			<div
-				style={{
-					position: "absolute",
-					left: tc.left,
-					top: tc.yTop - tc.labelSize,
-					width: tc.width,
-					fontSize: tc.labelSize,
-					lineHeight: 1,
-					textAlign: "center",
-				}}
-			>
-				{day.toUpperCase()}
-			</div>
-			<div
-				style={{
-					position: "absolute",
-					left: tc.left,
-					top: tc.yTop + 10,
-					width: tc.width,
-					fontSize: tc.valueSize,
-					lineHeight: 1,
-					textAlign: "center",
-				}}
-			>
-				{timeStart}
-			</div>
-			<div
-				style={{
-					position: "absolute",
-					left: centerX - 4,
-					top: arrowTop,
-					width: 8,
-					height: arrowBottom - 40 - arrowTop,
-					background: colors.arrowColor,
-				}}
-			/>
-			<div
-				style={{
-					position: "absolute",
-					left: centerX - 18,
-					top: arrowBottom - 40,
-					width: 36,
-					height: 40,
-					background: colors.arrowColor,
-					clipPath: "polygon(0 0, 100% 0, 50% 100%)",
-				}}
-			/>
-			<div
-				style={{
-					position: "absolute",
-					left: tc.left,
-					top: tc.yBottom - tc.valueSize,
-					width: tc.width,
-					fontSize: tc.valueSize,
-					lineHeight: 1,
-					textAlign: "center",
-				}}
-			>
-				{timeEnd}
-			</div>
-
-			<div
-				style={{
-					position: "absolute",
-					left: box.x,
-					top: box.y,
-					width: box.w,
-					height: box.h,
-					overflow: "hidden",
-					backgroundColor: textBlockImg.dark,
-				}}
-			>
-				{textBlockImg.src ? (
-					<HalftoneImage
-						ref={textCanvasRef}
-						src={textBlockImg.src}
-						crossOrigin="anonymous"
-						darkColor={textBlockImg.dark}
-						lightColor={textBlockImg.light}
-						cellW={textBlockImg.params.cellW}
-						cellH={textBlockImg.params.cellH}
-						gamma={textBlockImg.params.gamma}
-						rotation={textBlockImg.params.rotation}
-						outputWidth={box.w}
-						onReady={onTextReady}
-						className="block h-full w-full object-cover"
-					/>
-				) : null}
-			</div>
-
-			<div
-				style={{
-					position: "absolute",
-					left: box.x,
-					top: box.y,
-					width: box.w,
-					height: box.h,
-					padding: `${box.padY}px ${box.padX}px`,
-					boxSizing: "border-box",
-					display: "flex",
-					flexDirection: "column",
-					justifyContent: "space-between",
-					fontSize: box.textSize,
-					lineHeight: `${box.lineHeight}px`,
-					overflow: "hidden",
-					pointerEvents: "none",
-				}}
-			>
-				<div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-					{topText.toUpperCase()}
-				</div>
-				<div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-					{bottomText.toUpperCase()}
-				</div>
-			</div>
-
-			<VndlLogo
-				color={colors.logoColor}
-				style={{
-					position: "absolute",
-					left: LAYOUT.logo.xCenter - LAYOUT.logo.w / 2,
-					top: LAYOUT.logo.yTop,
-					width: LAYOUT.logo.w,
-					height: LAYOUT.logo.h,
+					display: "block",
+					width: POSTER_W,
+					height: POSTER_H,
+					backgroundColor: background.dark,
 				}}
 			/>
 		</div>

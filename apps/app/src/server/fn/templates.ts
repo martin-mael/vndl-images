@@ -10,6 +10,7 @@ const halftoneParamsSchema = z.object({
 	cellH: z.number(),
 	gamma: z.number(),
 	rotation: z.number(),
+	mode: z.enum(["halftone", "tinted"]).default("halftone"),
 });
 
 const imageSlotSchema = z.object({
@@ -17,6 +18,11 @@ const imageSlotSchema = z.object({
 	params: halftoneParamsSchema,
 	dark: z.string(),
 	light: z.string(),
+	mid: z.string().nullable().optional(),
+	overlay: z
+		.object({ src: z.string().nullable(), opacity: z.number(), gamma: z.number() })
+		.nullable()
+		.optional(),
 });
 
 const posterStateSchema = z.object({
@@ -24,6 +30,7 @@ const posterStateSchema = z.object({
 	frameImg: imageSlotSchema,
 	textBlockImg: imageSlotSchema,
 	title: z.string(),
+	badge: z.string().default(""),
 	issue: z.string(),
 	day: z.string(),
 	timeStart: z.string(),
@@ -34,13 +41,14 @@ const posterStateSchema = z.object({
 		textColor: z.string(),
 		arrowColor: z.string(),
 		logoColor: z.string().default("#000000"),
+		badgeColor: z.string().default("#bd66ba"),
 	}),
 });
 
 export type PosterState = z.infer<typeof posterStateSchema>;
 
 export const listTemplates = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ projectId: z.string() }))
+	.validator(z.object({ projectId: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const rows = await db
@@ -53,7 +61,7 @@ export const listTemplates = createServerFn({ method: "GET" })
 	});
 
 export const getTemplate = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const row = await db
@@ -65,7 +73,7 @@ export const getTemplate = createServerFn({ method: "GET" })
 	});
 
 export const createTemplate = createServerFn({ method: "POST" })
-	.inputValidator(
+	.validator(
 		z.object({
 			projectId: z.string(),
 			name: z.string().trim().min(1).max(120),
@@ -95,7 +103,7 @@ export const createTemplate = createServerFn({ method: "POST" })
 	});
 
 export const saveTemplate = createServerFn({ method: "POST" })
-	.inputValidator(
+	.validator(
 		z.object({
 			id: z.string(),
 			name: z.string().trim().min(1).max(120),
@@ -125,10 +133,15 @@ export const saveTemplate = createServerFn({ method: "POST" })
 				"textBlockImg",
 			];
 			for (const slot of slots) {
-				const prevUrl = prev[slot]?.src ?? null;
-				const nextUrl = data.state[slot]?.src ?? null;
-				if (prevUrl && prevUrl !== nextUrl) {
-					await delByUrl(prevUrl);
+				for (const pick of [
+					(s: PosterState) => s[slot]?.src ?? null,
+					(s: PosterState) => s[slot]?.overlay?.src ?? null,
+				]) {
+					const prevUrl = pick(prev);
+					const nextUrl = pick(data.state);
+					if (prevUrl && prevUrl !== nextUrl) {
+						await delByUrl(prevUrl);
+					}
 				}
 			}
 		} catch {
@@ -153,7 +166,7 @@ export const saveTemplate = createServerFn({ method: "POST" })
 	});
 
 export const renameTemplate = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
+	.validator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		await db
@@ -164,7 +177,7 @@ export const renameTemplate = createServerFn({ method: "POST" })
 	});
 
 export const deleteTemplate = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const existing = await db
@@ -178,8 +191,9 @@ export const deleteTemplate = createServerFn({ method: "POST" })
 		try {
 			const state = JSON.parse(existing.state) as PosterState;
 			for (const slot of ["background", "frameImg", "textBlockImg"] as const) {
-				const url = state[slot]?.src ?? null;
-				if (url) await delByUrl(url);
+				for (const url of [state[slot]?.src, state[slot]?.overlay?.src]) {
+					if (url) await delByUrl(url);
+				}
 			}
 		} catch {
 			// ignore
