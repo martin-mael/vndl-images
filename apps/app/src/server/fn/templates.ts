@@ -48,7 +48,7 @@ const posterStateSchema = z.object({
 export type PosterState = z.infer<typeof posterStateSchema>;
 
 export const listTemplates = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ projectId: z.string() }))
+	.validator(z.object({ projectId: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const rows = await db
@@ -61,7 +61,7 @@ export const listTemplates = createServerFn({ method: "GET" })
 	});
 
 export const getTemplate = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const row = await db
@@ -73,7 +73,7 @@ export const getTemplate = createServerFn({ method: "GET" })
 	});
 
 export const createTemplate = createServerFn({ method: "POST" })
-	.inputValidator(
+	.validator(
 		z.object({
 			projectId: z.string(),
 			name: z.string().trim().min(1).max(120),
@@ -103,7 +103,7 @@ export const createTemplate = createServerFn({ method: "POST" })
 	});
 
 export const saveTemplate = createServerFn({ method: "POST" })
-	.inputValidator(
+	.validator(
 		z.object({
 			id: z.string(),
 			name: z.string().trim().min(1).max(120),
@@ -166,7 +166,7 @@ export const saveTemplate = createServerFn({ method: "POST" })
 	});
 
 export const renameTemplate = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
+	.validator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		await db
@@ -177,7 +177,7 @@ export const renameTemplate = createServerFn({ method: "POST" })
 	});
 
 export const deleteTemplate = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const existing = await db

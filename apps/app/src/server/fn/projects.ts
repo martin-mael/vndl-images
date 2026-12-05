@@ -15,7 +15,7 @@ export const listProjects = createServerFn({ method: "GET" }).handler(async () =
 });
 
 export const getProject = createServerFn({ method: "GET" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		const row = await db
@@ -27,7 +27,7 @@ export const getProject = createServerFn({ method: "GET" })
 	});
 
 export const createProject = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ name: z.string().trim().min(1).max(120) }))
+	.validator(z.object({ name: z.string().trim().min(1).max(120) }))
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		const id = crypto.randomUUID();
@@ -43,7 +43,7 @@ export const createProject = createServerFn({ method: "POST" })
 	});
 
 export const renameProject = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
+	.validator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		await db
@@ -54,7 +54,7 @@ export const renameProject = createServerFn({ method: "POST" })
 	});
 
 export const deleteProject = createServerFn({ method: "POST" })
-	.inputValidator(z.object({ id: z.string() }))
+	.validator(z.object({ id: z.string() }))
 	.handler(async ({ data }) => {
 		await requireSession();
 		// Cascade drops templates + exports via FK ON DELETE CASCADE,

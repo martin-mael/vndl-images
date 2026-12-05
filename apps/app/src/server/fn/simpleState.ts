@@ -42,7 +42,7 @@ export const loadSimpleState = createServerFn({ method: "GET" }).handler(
 );
 
 export const saveSimpleState = createServerFn({ method: "POST" })
-	.inputValidator(simpleStateSchema)
+	.validator(simpleStateSchema)
 	.handler(async ({ data }) => {
 		const session = await requireSession();
 		const existing = await db

@@ -9,6 +9,9 @@
 		"build:prod": "bun run --cwd packages/halftone build && bun run --cwd apps/app db:migrate:ci && bun run --cwd apps/app build",
 		"check": "biome check ."
 	},
+	"overrides": {
+		"jiti": "^2.7.0"
+	},
 	"devDependencies": {
 		"@biomejs/biome": "^1"
 	}
